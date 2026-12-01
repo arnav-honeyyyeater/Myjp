@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8f9f5">
+  <meta name="description" content="Build a daily Japanese practice with a beginner roadmap, a flexible study timer, guided resources and a free Anki starter deck.">
+  <title>Kotoba — Japanese study desk</title>
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/dm-sans.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="/assets/hero.webp" as="image">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/content.js"></script>
+  <script defer src="/icons.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main-content">Skip to study desk</a>
+  <header class="topbar"><div class="nav-container">
+    <a class="brand" href="#dashboard" aria-label="Kotoba home"><img src="/assets/mark.svg" alt="" width="38" height="38"><span>Kotoba<span class="brand-dot">.</span></span></a>
+    <nav aria-label="Main navigation" id="nav"></nav>
+    <div class="header-actions"><button class="streak" data-action="activity" id="streak"></button><span class="nav-rule"></span><button class="icon-button bell-button" data-action="reminders" aria-label="Daily reminder settings" id="bell"></button></div>
+  </div></header>
+  <main id="main-content" tabindex="-1"></main>
+  <footer class="footer"><span><img src="/assets/mark.svg" width="19" height="19" alt=""> Kotoba <i>/</i> Japanese study desk</span><button data-action="about">About this desk</button></footer>
+  <dialog id="dialog"><div id="dialog-body"></div></dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <noscript>Enable JavaScript to use the study planner, timer and checklist. <a href="/assets/kotoba-starter.apkg" download>Download the beginner Anki deck</a>.</noscript>
+</body>
+</html>
