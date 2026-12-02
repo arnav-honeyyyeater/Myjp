@@ -1,0 +1,6 @@
+{
+  "name": "myjp-study-desk",
+  "private": true,
+  "scripts": { "build": "node scripts/build-public.mjs" },
+  "dependencies": { "@supabase/supabase-js": "2.120.0" }
+}

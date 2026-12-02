@@ -45,9 +45,10 @@ function newState() {
     reminder: { time: "19:00", browser: false, last: "" },
   };
 }
+let deskStorage = STORAGE;
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE));
+    const saved = JSON.parse(localStorage.getItem(deskStorage));
     if (
       saved &&
       saved.days &&
@@ -75,7 +76,8 @@ let state = loadState(),
   toastHandle;
 function save() {
   try {
-    localStorage.setItem(STORAGE, JSON.stringify(state));
+    window.myjpCapture?.();
+    localStorage.setItem(deskStorage, JSON.stringify(state));
   } catch {
     notify("This browser could not save your changes.");
   }
@@ -790,7 +792,7 @@ function toggleTask(i, button) {
   save();
   refreshDesk();
   if (index < 0 && done.length === 3)
-    notify("All three tasks complete. Study day recorded.");
+    notify("All three tasks complete.");
 }
 function celebrate(el) {
   if (matchMedia("(prefers-reduced-motion:reduce)").matches) return;
@@ -911,7 +913,7 @@ async function browserReminder() {
 let deliveringReminder = false;
 async function reminderTick() {
   const r = state.reminder;
-  if (completed(day()) || (!r.inApp && !r.browser) || r.last === dateKey() || deliveringReminder) return;
+  if (state.reminder.pushDevice || completed(day()) || (!r.inApp && !r.browser) || r.last === dateKey() || deliveringReminder) return;
   if (r.browser && (!("Notification" in window) || Notification.permission !== "granted")) {
     r.browser = false;
     save();
@@ -953,6 +955,7 @@ function tick() {
     planOffset = 0;
   }
   const changed = normalizeTimers();
+  window.myjpCheckpoint?.();
   if (rolled || changed) {
     if (page === "dashboard") refreshDesk();
     else if (page === "beginner") render();
@@ -1231,7 +1234,7 @@ $("#dialog").addEventListener("click", (e) => {
 });
 window.addEventListener("storage", (e) => {
   if (e.key === THEME_STORAGE) updateTheme(e.newValue === "yoru" ? "yoru" : "day");
-  if (e.key === STORAGE) {
+  if (e.key === deskStorage) {
     state = loadState();
     render();
     if (modal && modal !== "duration" && modal !== "reminders") drawDialog();

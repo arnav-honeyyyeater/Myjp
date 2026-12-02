@@ -1,3 +1,8 @@
 .vercel/
 .openai/
 .DS_Store
+node_modules/
+public/vendor/
+public/cloud-config.js
+.env*
+supabase/.temp/

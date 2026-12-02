@@ -2216,3 +2216,7 @@ dialog[open] {
 #offline-form { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
 #offline-form input { max-width: 9rem; }
 #main-content > .panel.daily-panel { margin-block: 1rem; }
+
+#account-dialog { padding: clamp(18px, 4vw, 30px); }
+#account-dialog form { display: grid; gap: .65rem; }
+#account-dialog .btn { margin-block: .3rem; }
