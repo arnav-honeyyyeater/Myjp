@@ -2123,8 +2123,10 @@ dialog[open] {
     gap: 9px;
   }
 }
+@media (max-width: 400px) {
+  .nav-link .icon { display: none; }
+}
 @media (max-width: 370px) {
-  .nav-link .icon,
   .task-link > .icon {
     display: none;
   }
@@ -2209,3 +2211,8 @@ dialog[open] {
     display: none;
   }
 }
+
+.hero-actions { flex-wrap: wrap; }
+#offline-form { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+#offline-form input { max-width: 9rem; }
+#main-content > .panel.daily-panel { margin-block: 1rem; }

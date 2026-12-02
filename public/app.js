@@ -38,6 +38,7 @@ const labelDay = (key) => (key === dateKey() ? "today" : "tomorrow");
 const pad = (value) => String(value).padStart(2, "0");
 function newState() {
   return {
+    showSetup: true,
     days: {},
     stage: 0,
     mastered: [],
@@ -112,11 +113,7 @@ function budget(value) {
     : value + " min";
 }
 function completed(d) {
-  return (
-    !!d &&
-    (Object.values(d.work || {}).some((w) => w.done.length === 3) ||
-      spent(d) >= d.goal * 60000)
-  );
+  return !!d && spent(d) >= 600000;
 }
 function streak() {
   let start = completed(state.days[dateKey()]) ? 0 : -1,
@@ -146,7 +143,7 @@ function updateStudyStatus() {
     icon("flame", 19) + `<span>${days}<span class="streak-label"> day streak</span></span>`;
   $("#streak").setAttribute("aria-label", `${days}-day streak. View study activity`);
   $("#bell").innerHTML = icon("bell", 18);
-  $("#bell").classList.toggle("enabled", state.reminder.browser);
+  $("#bell").classList.toggle("enabled", state.reminder.browser || state.reminder.inApp);
 }
 function updateTheme(theme) {
   root.dataset.theme = theme;
@@ -167,7 +164,7 @@ function stageHref(index) {
 function route(event) {
   const previousPage = page;
   const [id, section, anchor] = location.hash.slice(1).split("/");
-  page = pages.some(([name]) => name === id) ? id : "dashboard";
+  page = id === "beginner" ? id : pages.some(([name]) => name === id) ? id : "dashboard";
   if (modal) closeDialog();
   const stageIndex = page === "roadmap" ? stages.findIndex((stage) => stage.id === section) : -1;
   const hasStage = stageIndex !== -1;
@@ -189,7 +186,7 @@ function route(event) {
     ? stages[stageIndex].title
     : page === "resources" && resourceView === "lessons"
       ? "Irodori Starter lessons"
-      : pages.find(([name]) => name === page)[1]) + " · Kotoba";
+      : page === "beginner" ? "Beginner journey" : pages.find(([name]) => name === page)[1]) + " · Kotoba";
 }
 let disposeLandscape;
 function render() {
@@ -203,7 +200,7 @@ function render() {
         ? roadmap()
         : page === "resources"
           ? library()
-          : deckPage();
+          : page === "beginner" ? beginnerPage() : deckPage();
   if (page === "dashboard") mountLandscape();
 }
 function sourceLink(source, cls = "resource-inline", compact = false) {
@@ -267,7 +264,7 @@ function planner() {
   return `<div class="panel-title"><span class="tile apricot">${icon("clock", 23)}</span><div><h3>Study planner</h3><p>Your time goal sets the session timer.</p></div></div>
   <div class="segmented" aria-label="Day to plan">${["Today", "Tomorrow"].map((name, i) => `<button data-action="plan-day" data-i="${i}" class="${i === planOffset ? "selected" : ""}" aria-pressed="${i === planOffset}">${name}</button>`).join("")}</div>
   <div class="goal-row"><div><p class="goal-label">Study time goal</p><button class="time-value" data-action="duration" aria-label="Edit ${labelDay(key)}’s study time: ${budget(g)}">${g >= 60 ? Math.floor(g / 60) : g}<span>${g >= 60 ? "hr" + (g % 60 ? " " + (g % 60) + " min" : "") : "min"}</span>${icon("pencil", 13)}</button></div><div class="stepper"><button class="square" data-action="minus" aria-label="Subtract five minutes" ${g <= 10 ? "disabled" : ""}>${icon("minus", 16)}</button><button class="square" data-action="plus" aria-label="Add five minutes">${icon("plus", 16)}</button></div></div>
-  <button class="planner-foot" data-action="reminders">${icon("bell", 17)} Daily reminder <span class="state">${state.reminder.browser || state.reminder.calendar ? formatTime(state.reminder.time) : "Set reminder"}</span>${icon("chevron", 14)}</button>`;
+  <button class="planner-foot" data-action="reminders">${icon("bell", 17)} Daily reminder <span class="state">${state.reminder.browser || state.reminder.inApp || state.reminder.calendar ? formatTime(state.reminder.time) : "Set reminder"}</span>${icon("chevron", 14)}</button>`;
 }
 function stageNum(n) {
   return pad(n + 1);
@@ -287,11 +284,12 @@ function dashboard() {
   return `<section class="hero ${state.motionPaused ? "still" : ""}" aria-labelledby="page-title">
     <div class="hero-scene" aria-hidden="true"></div><div class="petals" aria-hidden="true">${petals}</div>
     <div class="hero-copy"><h1 id="page-title" tabindex="-1">Your study desk</h1><p>Practice Japanese with three guided tasks a day.</p>
-      <div class="hero-actions"><button class="btn primary" data-action="session">${icon("play", 17)}${running ? "View session" : spent(current) >= current.goal * 60000 ? "Review session" : current.elapsed ? "Resume session" : "Start session"}</button><a class="btn plain" href="#dashboard/checklist">Today’s checklist ${icon("chevron", 15)}</a></div>
+      <div class="hero-actions">${beginnerButton()}<button class="btn secondary" data-action="session">${icon("play", 17)}${running ? "View session" : spent(current) >= current.goal * 60000 ? "Review session" : current.elapsed ? "Resume session" : "Start session"}</button><a class="btn plain" href="#dashboard/checklist">Today’s checklist ${icon("chevron", 15)}</a></div>
     </div>
     <div class="scene-tools"><button class="scene-control" data-action="motion" aria-label="${state.motionPaused ? "Play" : "Pause"} landscape animation" title="${state.motionPaused ? "Play" : "Pause"} landscape animation">${icon(state.motionPaused ? "play" : "pause", 12)}</button><span class="hero-caption">${icon("pin", 12)} Mount Fuji <span lang="ja">· 富士山</span></span></div>
   </section>
-  <div class="workspace-head"><h2>Daily overview</h2><div class="date">${icon("calendar", 15)}${esc(prettyDate(new Date(), { weekday: "short", month: "long", day: "numeric" }))}</div></div>
+  ${firstRunSetup()}<div class="workspace-head"><h2>Daily overview</h2><div class="date">${icon("calendar", 15)}${esc(prettyDate(new Date(), { weekday: "short", month: "long", day: "numeric" }))}</div></div>
+  <div class="panel daily-panel" id="study-summary">${studySummary()}</div>
   <div class="daily-grid">
     <section class="panel daily-panel">
       <div class="panel-title"><span class="tile mint">${icon("list", 23)}</span><div><h3 id="dashboard/checklist" tabindex="-1">Today’s checklist</h3><p><a class="inline" href="${stageHref(state.stage)}">Stage ${stageNum(state.stage)} · ${esc(stages[state.stage].title)}</a></p></div><span class="count-pill push">${count} / 3 done</span></div>
@@ -372,6 +370,7 @@ function roadmap() {
           </div>
           <div class="button-row stage-actions">
             <button class="btn secondary" data-action="master">${completedStage ? "Mark incomplete" : "Mark stage complete"}</button>
+            ${state.beginner ? '<a class="subtle-link" href="#beginner">Return to beginner journey</a>' : ""}
             ${next
               ? `<a class="subtle-link" href="${stageHref(selectedStage + 1)}">Next · ${esc(next.title)} ${icon("chevron", 15)}</a>`
               : sourceLink(sources.elementary, "subtle-link")}
@@ -544,7 +543,7 @@ function refreshDesk() {
   }
   const fragment = document.createElement("template");
   fragment.innerHTML = dashboard();
-  for (const cls of [".daily-grid", ".journey", ".hero-actions", ".date"])
+  for (const cls of ["#study-summary", ".daily-grid", ".journey", ".hero-actions", ".date"])
     $(cls).replaceWith(fragment.content.querySelector(cls));
   updateStudyStatus();
 }
@@ -681,7 +680,7 @@ function reminderContent() {
     "Daily reminder",
     "bell",
     "apricot",
-    `<p>Choose a daily study time in your local time zone.</p><label class="field" for="reminder-time">Reminder time · ${esc(zone)}</label><input class="form-input" id="reminder-time" type="time" required value="${esc(r.time)}"><div class="alarm-choice"><strong>Calendar reminder</strong><p>Import the recurring event into your calendar and enable its event alert. It can remind you even when Kotoba is closed.</p><button class="btn secondary" data-action="calendar">${icon("calendar", 15)} Download calendar reminder</button>${r.calendar ? '<p class="helper">Calendar file exported. Edit or remove the imported event in your calendar.</p>' : ""}</div><div class="alarm-choice"><strong>Browser reminder</strong><p>Get a notification on this device while Kotoba is open.</p><button class="btn secondary" data-action="browser-reminder">${r.browser ? "Turn off browser reminders" : "Enable browser reminders"}</button><div id="reminder-status" class="helper" role="status"></div></div><div class="button-row"><button class="btn primary" data-action="save-reminder">Save time</button></div>`,
+    `<p>Choose a daily study time in your local time zone. In-app and browser alerts skip days with 10 minutes logged.</p><label class="field" for="reminder-time">Reminder time · ${esc(zone)}</label><input class="form-input" id="reminder-time" type="time" required value="${esc(r.time)}"><div class="alarm-choice"><strong>In-app reminder</strong><p>Show an alert while your desk is open.</p><button class="btn secondary" data-action="app-reminder">${r.inApp ? "Turn off in-app reminders" : "Enable in-app reminders"}</button></div><div class="alarm-choice"><strong>Calendar reminder</strong><p>Import the recurring event into your calendar and enable its event alert. It can remind you even when Kotoba is closed. Your calendar cannot check your study log. Edit or cancel the imported series in your calendar.</p><button class="btn secondary" data-action="calendar">${icon("calendar", 15)} Download calendar reminder</button>${r.calendar ? '<p class="helper">Calendar file exported. Edit or remove the imported event in your calendar.</p>' : ""}</div><div class="alarm-choice"><strong>Browser reminder</strong><p>Get a notification on this device while Kotoba is open.</p><button class="btn secondary" data-action="browser-reminder">${r.browser ? "Turn off browser reminders" : "Enable browser reminders"}</button><div id="reminder-status" class="helper" role="status"></div></div><div class="button-row"><button class="btn primary" data-action="save-reminder">Save time</button></div>`,
   );
 }
 function activityContent() {
@@ -690,7 +689,7 @@ function activityContent() {
     "Study activity",
     "flame",
     "apricot",
-    `<p>Finish a daily checklist or reach your time goal to count a study day.</p><div class="week">${days.map((d) => `<span>${esc(prettyDate(d, { weekday: "narrow" }))}<b class="${completed(state.days[dateKey(d)]) ? "studied" : ""}" title="${esc(prettyDate(d, { dateStyle: "full" }))}">${completed(state.days[dateKey(d)]) ? icon("check", 17) : d.getDate()}</b></span>`).join("")}</div><p><strong>${streak()}-day streak</strong> · ${Object.values(state.days).filter(completed).length} completed study days</p><p class="helper">Progress is saved in this browser on this device.</p>`,
+    `<p>Log at least 10 minutes in one local day to count a study day.</p><div class="week">${days.map((d) => `<span>${esc(prettyDate(d, { weekday: "narrow" }))}<b class="${completed(state.days[dateKey(d)]) ? "studied" : ""}" title="${esc(prettyDate(d, { dateStyle: "full" }))}">${completed(state.days[dateKey(d)]) ? icon("check", 17) : d.getDate()}</b></span>`).join("")}</div><p><strong>${streak()}-day streak</strong> · ${Object.values(state.days).filter(completed).length} completed study days</p><p class="helper">Progress is saved in this browser on this device.</p>`,
   );
 }
 function drawDialog() {
@@ -912,17 +911,17 @@ async function browserReminder() {
 let deliveringReminder = false;
 async function reminderTick() {
   const r = state.reminder;
-  if (!r.browser || r.last === dateKey() || deliveringReminder) return;
-  if (!("Notification" in window) || Notification.permission !== "granted") {
+  if (completed(day()) || (!r.inApp && !r.browser) || r.last === dateKey() || deliveringReminder) return;
+  if (r.browser && (!("Notification" in window) || Notification.permission !== "granted")) {
     r.browser = false;
     save();
     if (page === "dashboard") refreshDesk();
-    return;
+    if (!r.inApp) return;
   }
   const now = new Date(),
     [hours, minutes] = r.time.split(":").map(Number),
     lag = now.getHours() * 60 + now.getMinutes() - hours * 60 - minutes;
-  if (lag < 0 || lag > 4) return;
+  if (lag < 0) return;
   deliveringReminder = true;
   try {
     const options = {
@@ -930,9 +929,12 @@ async function reminderTick() {
       tag: "kotoba-study-" + dateKey(),
       icon: "/assets/mark.svg",
     };
-    const sw = await swReady;
-    if (sw?.active) await sw.showNotification("Time for Japanese", options);
-    else new Notification("Time for Japanese", options);
+    if (r.inApp) notify("Time for Japanese practice.");
+    if (r.browser) {
+      const sw = await swReady;
+      if (sw?.active) await sw.showNotification("Time for Japanese", options);
+      else new Notification("Time for Japanese", options);
+    }
     r.last = dateKey();
     save();
   } catch {
@@ -943,6 +945,7 @@ async function reminderTick() {
     deliveringReminder = false;
   }
 }
+let lastSummary = "";
 function tick() {
   const rolled = activeDay !== dateKey();
   if (rolled) {
@@ -952,11 +955,21 @@ function tick() {
   const changed = normalizeTimers();
   if (rolled || changed) {
     if (page === "dashboard") refreshDesk();
+    else if (page === "beginner") render();
     else updateStudyStatus();
     if (modal === "session" || modal === "activity" || (rolled && modal === "task")) drawDialog();
   }
   if (modal === "session" && $("#focus-clock"))
     $("#focus-clock").textContent = timeLeft();
+  const summary = $("#study-summary");
+  if (summary) {
+    const content = studySummary();
+    if (content !== lastSummary) {
+      summary.innerHTML = content;
+      lastSummary = content;
+      updateStudyStatus();
+    }
+  }
   reminderTick();
 }
 document.addEventListener("click", (event) => {
@@ -965,6 +978,56 @@ document.addEventListener("click", (event) => {
   const action = el.dataset.action,
     i = Number(el.dataset.i);
   switch (action) {
+    case "beginner":
+      state.beginner ||= { dayZero: false };
+      state.showSetup = false;
+      save();
+      if (location.hash === "#beginner") render();
+      else location.hash = "beginner";
+      break;
+    case "skip-setup":
+      state.showSetup = false;
+      save();
+      render();
+      focusAfterChange("beginner");
+      break;
+    case "journey-timer": {
+      const d = day();
+      normalizeTimers();
+      if (d.started) {
+        d.elapsed = spent(d);
+        d.started = 0;
+      } else if (spent(d) < d.goal * 60000) d.started = Date.now();
+      save();
+      render();
+      focusAfterChange(action);
+      break;
+    }
+    case "vowel":
+      if (i !== 1) {
+        $("#vowel-feedback").textContent = "Try again. Look for the two separate strokes of い.";
+        break;
+      }
+      state.beginner.dayZero = true;
+      save();
+      render();
+      $("#page-title").focus();
+      notify("Correct · い reads i. Day 0 lesson complete.");
+      break;
+    case "finish-review":
+      state.beginner.review = !state.beginner.review;
+      save();
+      render();
+      focusAfterChange(action);
+      break;
+    case "app-reminder":
+      if (!readAlarmTime()) break;
+      state.reminder.inApp = !state.reminder.inApp;
+      save();
+      drawDialog();
+      updateStudyStatus();
+      focusAfterChange(action);
+      break;
     case "close":
       closeDialog();
       break;
@@ -1096,8 +1159,8 @@ document.addEventListener("click", (event) => {
         notify(
           state.reminder.calendar
             ? "Time saved. Update the imported event in your calendar."
-            : state.reminder.browser
-              ? "Browser reminder time saved."
+            : state.reminder.browser || state.reminder.inApp
+              ? "Reminder time saved."
               : "Time saved. Enable a reminder channel to receive alerts.",
         );
       }
@@ -1105,6 +1168,23 @@ document.addEventListener("click", (event) => {
   }
 });
 document.addEventListener("submit", (e) => {
+  if (e.target.id === "offline-form") {
+    e.preventDefault();
+    const minutes = e.target.elements.minutes.valueAsNumber;
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+    normalizeTimers();
+    const d = day();
+    d.elapsed += minutes * 60000;
+    if (d.started && spent(d) >= d.goal * 60000) {
+      d.elapsed = spent(d);
+      d.started = 0;
+    }
+    save();
+    render();
+    $("#offline-form input").focus();
+    notify("Offline study saved.");
+    return;
+  }
   if (e.target.id !== "goal-form") return;
   e.preventDefault();
   const h = Number($("#goal-hours").value),
