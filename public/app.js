@@ -1,6 +1,6 @@
 "use strict";
 
-const { stages, resources, deckCount, deckGuide } = window.COURSE;
+const { stages, resources, lessons, sources, deckCount } = window.COURSE;
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) =>
   String(value).replace(
@@ -11,6 +11,8 @@ const esc = (value) =>
       ],
   );
 const STORAGE = "kotoba-study-desk-v1";
+const THEME_STORAGE = "kotoba-theme";
+const root = document.documentElement;
 const stageMarks = ["あ", "カ", "話", "日", "円", "会"];
 const colors = ["mint", "apricot", "lilac", "aqua", "lemon", "rose"];
 const pages = [
@@ -61,8 +63,10 @@ let state = loadState(),
   page = "dashboard",
   planOffset = 0,
   selectedStage = state.stage,
+  resourceView = "library",
   resourceQuery = "",
   resourceFilter = "All",
+  lessonQuery = "",
   sampleIndex = 0,
   flipped = false,
   modal = null,
@@ -134,19 +138,58 @@ function nav() {
         `<a class="nav-link ${page === id ? "active" : ""}" ${page === id ? 'aria-current="page"' : ""} href="#${id}">${icon(glyph, 17)}${label}</a>`,
     )
     .join("");
+  updateStudyStatus();
+}
+function updateStudyStatus() {
+  const days = streak();
   $("#streak").innerHTML =
-    icon("flame", 19) + "<span>" + streak() + " day streak</span>";
+    icon("flame", 19) + `<span>${days}<span class="streak-label"> day streak</span></span>`;
+  $("#streak").setAttribute("aria-label", `${days}-day streak. View study activity`);
   $("#bell").innerHTML = icon("bell", 18);
   $("#bell").classList.toggle("enabled", state.reminder.browser);
 }
-function route() {
-  const id = location.hash.slice(1);
+function updateTheme(theme) {
+  root.dataset.theme = theme;
+  $("#theme-toggle").setAttribute("aria-pressed", theme === "yoru");
+  $('meta[name="theme-color"]').content = theme === "yoru" ? "#0e1924" : "#f8f9f5";
+  if (page === "dashboard" && $(".hero-scene")) {
+    disposeLandscape?.();
+    disposeLandscape = null;
+    const layer = $(".hero-scene");
+    layer.style.removeProperty("--scene-x");
+    layer.style.removeProperty("--scene-y");
+    mountLandscape();
+  }
+}
+function stageHref(index) {
+  return "#roadmap/" + stages[index].id;
+}
+function route(event) {
+  const previousPage = page;
+  const [id, section, anchor] = location.hash.slice(1).split("/");
   page = pages.some(([name]) => name === id) ? id : "dashboard";
   if (modal) closeDialog();
-  selectedStage = state.stage;
+  const stageIndex = page === "roadmap" ? stages.findIndex((stage) => stage.id === section) : -1;
+  const hasStage = stageIndex !== -1;
+  selectedStage = hasStage ? stageIndex : state.stage;
+  resourceView = section === "lessons" ? "lessons" : "library";
   render();
-  window.scrollTo({ top: 0, behavior: "instant" });
-  document.title = pages.find(([name]) => name === page)[1] + " · Kotoba";
+  let target = null;
+  if (page === "dashboard" && section === "checklist") {
+    target = document.getElementById("dashboard/checklist");
+  } else if (hasStage && anchor === "check") {
+    target = $("#stage-check");
+  } else if (hasStage && previousPage === page) {
+    target = $("#stage-heading");
+  }
+  if (target) target.scrollIntoView({ block: "start" });
+  else window.scrollTo({ top: 0, behavior: "instant" });
+  if (event) (target || $("#page-title")).focus({ preventScroll: true });
+  document.title = (hasStage
+    ? stages[stageIndex].title
+    : page === "resources" && resourceView === "lessons"
+      ? "Irodori Starter lessons"
+      : pages.find(([name]) => name === page)[1]) + " · Kotoba";
 }
 let disposeLandscape;
 function render() {
@@ -163,24 +206,35 @@ function render() {
           : deckPage();
   if (page === "dashboard") mountLandscape();
 }
-function sourceLink(task, label, cls = "resource-inline") {
-  const local = task.url.startsWith("/");
-  return `<a class="${cls}" href="${esc(task.url)}" ${local ? "download" : 'target="_blank" rel="noopener noreferrer"'}>${esc(label)} ${icon(local ? "download" : "external", 14)}</a>`;
+function sourceLink(source, cls = "resource-inline", compact = false) {
+  const external = source.url.startsWith("https://");
+  const download = source.url.endsWith(".apkg");
+  const label = compact ? source.shortLabel : source.label;
+  const shortened = label !== source.label;
+  const attributes = external ? 'target="_blank" rel="noopener noreferrer"' : download ? "download" : "";
+  const hint = shortened ? `title="${esc(source.label)}"` : "";
+  return `<a class="${cls}" href="${esc(source.url)}" ${attributes} ${hint}>${esc(label)}
+    ${shortened ? `<span class="sr-only"> · ${esc(source.label)}</span>` : ""}
+    ${icon(external ? "external" : download ? "download" : "arrow", 14)}
+    ${external ? '<span class="sr-only"> (opens in a new tab)</span>' : ""}
+  </a>`;
 }
-function taskMark(t, i) {
-  if (t.url.endsWith(".apkg"))
-    return ["lilac", icon("cards", 20), "Flashcards"];
-  if (/listen|echo|hear/i.test(t.title))
-    return ["apricot", icon("headphones", 20), "Listening"];
-  if (t.url.includes("hiragana"))
-    return ["mint", '<span class="kana" lang="ja">あ</span>', "Hiragana"];
-  if (t.url.includes("katakana"))
-    return ["aqua", '<span class="kana" lang="ja">カ</span>', "Katakana"];
-  return [
-    colors[i],
-    icon(/read/i.test(t.title) ? "book" : "volume", 19),
-    t.resource,
-  ];
+const taskStyles = {
+  hiragana: ["mint", '<span class="kana" lang="ja" aria-hidden="true">あ</span>', "Kana"],
+  katakana: ["aqua", '<span class="kana" lang="ja" aria-hidden="true">カ</span>', "Kana"],
+  audio: ["apricot", icon("headphones", 20), "Listening"],
+  lesson: ["aqua", icon("book", 20), "Lesson"],
+  deck: ["lilac", icon("cards", 20), "Flashcards"],
+  reading: ["lemon", icon("book", 20), "Reading"],
+};
+function studyText(value) {
+  return esc(value).replace(
+    /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]+(?:[ ー・、。！？]*[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]+)*[ー。！？]*/gu,
+    (match) => `<span lang="ja">${match}</span>`,
+  );
+}
+function practiceLinks(task) {
+  return `<div class="practice-links">${sourceLink(task.source)}${task.companion ? sourceLink(task.companion) : ""}</div>`;
 }
 function estimates() {
   const m = day().goal;
@@ -191,10 +245,18 @@ function estimates() {
 function checkRows() {
   const times = estimates();
   return getTasks()
-    .map((t, i) => {
+    .map((task, i) => {
       const done = work().done.includes(i),
-        [tone, glyph, section] = taskMark(t, i);
-      return `<div class="task-row ${done ? "done" : ""}"><button class="task-check ${done ? "checked" : ""}" aria-label="${done ? "Uncheck" : "Complete"} ${esc(t.title)}" aria-pressed="${done}" data-action="check" data-i="${i}">${done ? icon("check", 15) : ""}</button><button class="task-link" data-action="task" data-i="${i}"><span class="tile task-tile ${tone}">${glyph}</span><span class="task-info"><strong>${esc(t.title)}</strong><small>${esc(section)}</small></span><span class="duration push">${icon("clock", 13)}${budget(times[i])}</span>${icon("chevron", 14)}</button></div>`;
+        [tone, glyph, section] = taskStyles[task.kind];
+      return `<div class="task-row ${done ? "done" : ""}">
+        <button class="task-check ${done ? "checked" : ""}" aria-label="Complete ${esc(task.title)}" aria-pressed="${done}" data-action="check" data-i="${i}">${done ? icon("check", 15) : ""}</button>
+        <button class="task-link" data-action="task" data-i="${i}">
+          <span class="tile task-tile ${tone}">${glyph}</span>
+          <span class="task-info"><strong>${esc(task.title)}</strong><small>${section} · ${budget(times[i])}</small></span>
+          ${icon("chevron", 14)}
+        </button>
+        ${sourceLink(task.source, "task-source", true)}
+      </div>`;
     })
     .join("");
 }
@@ -202,7 +264,7 @@ function planner() {
   const key = dateKey(offsetDate(planOffset)),
     d = day(key),
     g = d.goal;
-  return `<div class="panel-title"><span class="tile apricot">${icon("clock", 23)}</span><div><h3>Study planner</h3><p>Make time for your practice.</p></div></div>
+  return `<div class="panel-title"><span class="tile apricot">${icon("clock", 23)}</span><div><h3>Study planner</h3><p>Your time goal sets the session timer.</p></div></div>
   <div class="segmented" aria-label="Day to plan">${["Today", "Tomorrow"].map((name, i) => `<button data-action="plan-day" data-i="${i}" class="${i === planOffset ? "selected" : ""}" aria-pressed="${i === planOffset}">${name}</button>`).join("")}</div>
   <div class="goal-row"><div><p class="goal-label">Study time goal</p><button class="time-value" data-action="duration" aria-label="Edit ${labelDay(key)}’s study time: ${budget(g)}">${g >= 60 ? Math.floor(g / 60) : g}<span>${g >= 60 ? "hr" + (g % 60 ? " " + (g % 60) + " min" : "") : "min"}</span>${icon("pencil", 13)}</button></div><div class="stepper"><button class="square" data-action="minus" aria-label="Subtract five minutes" ${g <= 10 ? "disabled" : ""}>${icon("minus", 16)}</button><button class="square" data-action="plus" aria-label="Add five minutes">${icon("plus", 16)}</button></div></div>
   <button class="planner-foot" data-action="reminders">${icon("bell", 17)} Daily reminder <span class="state">${state.reminder.browser || state.reminder.calendar ? formatTime(state.reminder.time) : "Set reminder"}</span>${icon("chevron", 14)}</button>`;
@@ -211,7 +273,7 @@ function stageNum(n) {
   return pad(n + 1);
 }
 function dashJourney() {
-  return `<section class="journey"><div class="section-head"><h2>Learning roadmap</h2><a class="subtle-link" href="#roadmap">View roadmap ${icon("chevron", 15)}</a></div><div class="panel journey-strip">${stages.map((s, i) => `<button data-action="view-stage" data-i="${i}" class="station ${state.stage === i ? "current" : ""} ${state.mastered.includes(i) ? "done" : ""}"><span class="stamp" lang="ja">${state.mastered.includes(i) ? icon("check") : stageMarks[i]}</span><small>STAGE ${stageNum(i)}</small><strong>${esc(s.title)}</strong></button>`).join("")}</div></section>`;
+  return `<section class="journey"><div class="section-head"><h2>Learning roadmap</h2><a class="subtle-link" href="#roadmap">View roadmap ${icon("chevron", 15)}</a></div><div class="panel journey-strip">${stages.map((s, i) => `<a href="${stageHref(i)}" class="station ${state.stage === i ? "current" : ""} ${state.mastered.includes(i) ? "done" : ""}" ${state.stage === i ? 'aria-current="step"' : ""}><span class="stamp" lang="ja" aria-hidden="true">${state.mastered.includes(i) ? icon("check") : stageMarks[i]}</span><small>Stage ${stageNum(i)}${state.mastered.includes(i) ? '<span class="sr-only">, complete</span>' : ""}</small><strong>${esc(s.title)}</strong></a>`).join("")}</div></section>`;
 }
 function dashboard() {
   const count = work().done.length,
@@ -222,42 +284,199 @@ function dashboard() {
     (_, i) =>
       `<i class="petal" style="--left:${54 + ((i * 13) % 46)}%;--top:${6 + ((i * 17) % 72)}%;--speed:${6 + (i % 3)}s;--delay:-${i * 1.7}s"></i>`,
   ).join("");
-  return `<section class="hero ${state.motionPaused ? "still" : ""}" aria-labelledby="hero-heading"><div class="hero-scene" aria-hidden="true"></div><div class="petals" aria-hidden="true">${petals}</div><div class="hero-copy"><div class="eyebrow"><span class="short-line"></span>日本語 <span aria-hidden="true">/</span> Daily practice</div><h1 id="hero-heading">Your study desk.</h1><p>A daily space to plan, practice, and learn Japanese.</p><div class="hero-actions"><button class="btn primary" data-action="session">${icon("play", 17)}${running ? "View session" : spent(current) >= current.goal * 60000 ? "Review session" : current.elapsed ? "Resume session" : "Start session"}</button><a class="btn plain" href="#roadmap">Explore roadmap ${icon("chevron", 15)}</a></div></div><div class="scene-tools"><button class="scene-control" data-action="motion" aria-label="${state.motionPaused ? "Play" : "Pause"} landscape animation" title="${state.motionPaused ? "Play" : "Pause"} landscape animation">${icon(state.motionPaused ? "play" : "pause", 12)}</button><span class="hero-caption">${icon("pin", 12)} Mount Fuji <span lang="ja">· 富士山</span></span></div></section>
+  return `<section class="hero ${state.motionPaused ? "still" : ""}" aria-labelledby="page-title">
+    <div class="hero-scene" aria-hidden="true"></div><div class="petals" aria-hidden="true">${petals}</div>
+    <div class="hero-copy"><h1 id="page-title" tabindex="-1">Your study desk</h1><p>Practice Japanese with three guided tasks a day.</p>
+      <div class="hero-actions"><button class="btn primary" data-action="session">${icon("play", 17)}${running ? "View session" : spent(current) >= current.goal * 60000 ? "Review session" : current.elapsed ? "Resume session" : "Start session"}</button><a class="btn plain" href="#dashboard/checklist">Today’s checklist ${icon("chevron", 15)}</a></div>
+    </div>
+    <div class="scene-tools"><button class="scene-control" data-action="motion" aria-label="${state.motionPaused ? "Play" : "Pause"} landscape animation" title="${state.motionPaused ? "Play" : "Pause"} landscape animation">${icon(state.motionPaused ? "play" : "pause", 12)}</button><span class="hero-caption">${icon("pin", 12)} Mount Fuji <span lang="ja">· 富士山</span></span></div>
+  </section>
   <div class="workspace-head"><h2>Daily overview</h2><div class="date">${icon("calendar", 15)}${esc(prettyDate(new Date(), { weekday: "short", month: "long", day: "numeric" }))}</div></div>
-  <div class="daily-grid"><section class="panel daily-panel"><div class="panel-title"><span class="tile mint">${icon("list", 23)}</span><div><h3>Today’s checklist</h3><p>Stage ${stageNum(state.stage)} · ${esc(stages[state.stage].title)}</p></div><span class="count-pill push">${count} / 3 done</span></div><div class="progress" role="progressbar" aria-label="Daily checklist" aria-valuemin="0" aria-valuemax="3" aria-valuenow="${count}"><i style="width:${(count / 3) * 100}%"></i></div><div>${checkRows()}</div></section><section class="panel planner" id="planner">${planner()}</section></div>${dashJourney()}`;
+  <div class="daily-grid">
+    <section class="panel daily-panel">
+      <div class="panel-title"><span class="tile mint">${icon("list", 23)}</span><div><h3 id="dashboard/checklist" tabindex="-1">Today’s checklist</h3><p><a class="inline" href="${stageHref(state.stage)}">Stage ${stageNum(state.stage)} · ${esc(stages[state.stage].title)}</a></p></div><span class="count-pill push">${count} / 3 done</span></div>
+      <div class="progress" role="progressbar" aria-label="Daily checklist" aria-valuemin="0" aria-valuemax="3" aria-valuenow="${count}"><i style="width:${(count / 3) * 100}%"></i></div>
+      <div>${checkRows()}</div>
+      ${count === 3 ? `<div class="checklist-next"><span>Today’s tasks are done.</span><a class="subtle-link" href="${stageHref(state.stage)}/check">Try the stage self-check ${icon("chevron", 14)}</a></div>` : ""}
+    </section>
+    <section class="panel planner" id="planner">${planner()}</section>
+  </div>${dashJourney()}`;
 }
-function pageTitle(kicker, title, description) {
-  return `<div class="page-head"><div class="section-label"><span class="short-line"></span>${kicker}</div><h1>${title}</h1><p>${description}</p></div>`;
+function pageTitle(title, description, action = "") {
+  return `<header class="page-head"><div><h1 id="page-title" tabindex="-1">${title}</h1><p>${description}</p></div>${action}</header>`;
+}
+function practiceList(tasks) {
+  return `<ol class="practice-list">${tasks.map((task) => `<li>
+    <div><strong>${esc(task.title)}</strong><p>${studyText(task.detail)}</p>${practiceLinks(task)}</div>
+  </li>`).join("")}</ol>`;
 }
 function roadmap() {
-  const s = stages[selectedStage],
-    completedStage = state.mastered.includes(selectedStage);
-  return `<div class="page-appear">${pageTitle("学習の道 · Six stages", "Learning roadmap", "Start with a single sound and work toward a conversation. Choose a stage to see its practice and the skill to aim for.")}<div class="stage-layout"><div class="stage-list">${stages.map((s, i) => `<button class="stage-button ${selectedStage === i ? "chosen" : ""}" data-action="select-stage" data-i="${i}" aria-pressed="${selectedStage === i}"><span class="stamp ${colors[i]}" lang="ja">${stageMarks[i]}</span><span><small>Stage ${stageNum(i)} · ${esc(s.jp)}${state.mastered.includes(i) ? " · Completed" : i === state.stage ? " · On your desk" : ""}</small><strong>${esc(s.title)}</strong></span>${icon("chevron", 18)}</button>`).join("")}</div><section class="panel stage-detail"><span class="stage-tag">Stage ${stageNum(selectedStage)} of 06</span><h2>${esc(s.title)}</h2><p>${esc(s.description)}</p><h3>Ready to move on?</h3><p>${esc(s.outcome)}</p><h3>First practice</h3><div class="stage-links">${s.tasks.map((t) => sourceLink(t, t.title)).join("")}</div><div class="button-row"><button class="btn primary" data-action="use-stage">${selectedStage === state.stage ? "Open today’s checklist" : "Study this stage"}</button><button class="btn secondary" data-action="master">${completedStage ? "Mark incomplete" : "Mark complete"}</button></div></section></div></div>`;
+  const stage = stages[selectedStage];
+  const completedStage = state.mastered.includes(selectedStage);
+  const current = selectedStage === state.stage;
+  const [japanese, reading, meaning] = stage.example;
+  const [prompt, answer] = stage.selfCheck;
+  const next = stages[selectedStage + 1];
+  return `
+    ${pageTitle("Learning roadmap", "Work from your first kana to a short conversation. Each stage gives you an example, guided practice, and a self-check.")}
+    <div class="stage-layout">
+      <aside class="stage-sidebar">
+        <div class="stage-nav-heading"><h2>Choose a stage</h2><span>${state.mastered.length} of ${stages.length} complete</span></div>
+        <nav class="stage-list" aria-label="Roadmap stages">${stages.map((item, i) => {
+          const status = state.mastered.includes(i) ? "Complete" : i === state.stage ? "Studying" : "";
+          return `<a class="stage-button ${selectedStage === i ? "chosen" : ""}" href="${stageHref(i)}" ${selectedStage === i ? 'aria-current="step"' : ""}>
+            <span class="stamp ${colors[i]}" lang="ja" aria-hidden="true">${stageMarks[i]}</span>
+            <span><small>Stage ${stageNum(i)}${status ? ` · ${status}` : ""}</small><strong>${esc(item.title)}</strong></span>
+            ${icon("chevron", 15)}
+          </a>`;
+        }).join("")}</nav>
+      </aside>
+      <article class="panel stage-detail" aria-labelledby="stage-heading">
+        <header class="stage-intro">
+          <div class="stage-intro-title">
+            <span class="stage-tag">Stage ${stageNum(selectedStage)} · <span lang="ja">${esc(stage.jp)}</span>${completedStage ? icon("check", 14) : ""}</span>
+            <h2 id="stage-heading" tabindex="-1">${esc(stage.title)}</h2>
+            <p>${studyText(stage.description)}</p>
+          </div>
+          ${current
+            ? '<a class="btn primary" href="#dashboard/checklist">Open today’s checklist</a>'
+            : '<button class="btn primary" data-action="use-stage">Study this stage</button>'}
+        </header>
+        <div class="stage-overview">
+          <section class="stage-notes">
+            <h3>What to learn</h3>
+            <ul>${stage.notes.map((note) => `<li>${studyText(note)}</li>`).join("")}</ul>
+          </section>
+          <figure class="study-example">
+            <figcaption>Try saying it</figcaption>
+            <p lang="ja">${esc(japanese)}</p>
+            <p class="example-reading">${esc(reading)}</p>
+            <p class="example-meaning">${esc(meaning)}</p>
+          </figure>
+        </div>
+        <section class="stage-practice">
+          <h3>First practice</h3>
+          ${practiceList(stage.tasks)}
+          <details class="practice-more" id="more-practice">
+            <summary>More practice · ${stage.sessions.length} follow-up sets</summary>
+            <p>After you finish the first checklist, Kotoba rotates these sets on later study days.</p>
+            ${stage.sessions.map((tasks, i) => `<h4>Follow-up ${i + 1}</h4>${practiceList(tasks)}`).join("")}
+          </details>
+        </section>
+        <section class="stage-check">
+          <h3 id="stage-check" tabindex="-1">Check what you can do</h3>
+          <p>${studyText(stage.outcome)}</p>
+          <div class="self-check">
+            <p><strong>${studyText(prompt)}</strong></p>
+            <details id="self-check-answer"><summary>Show a sample answer</summary><p>${studyText(answer)}</p></details>
+          </div>
+          <div class="button-row stage-actions">
+            <button class="btn secondary" data-action="master">${completedStage ? "Mark incomplete" : "Mark stage complete"}</button>
+            ${next
+              ? `<a class="subtle-link" href="${stageHref(selectedStage + 1)}">Next · ${esc(next.title)} ${icon("chevron", 15)}</a>`
+              : sourceLink(sources.elementary, "subtle-link")}
+          </div>
+        </section>
+      </article>
+    </div>
+  `;
 }
-const resourceIcons = ["book", "book", "map", "headphones", "leaf", "cards"];
-function resourceCards() {
-  const query = resourceQuery.toLowerCase().trim();
-  const list = resources
-    .map((r, i) => ({ r, i }))
-    .filter(
-      ({ r }) =>
-        (resourceFilter === "All" || r.category === resourceFilter) &&
-        [r.name, r.category, r.description]
-          .join(" ")
-          .toLowerCase()
-          .includes(query),
-    );
-  return (
-    list
-      .map(
-        ({ r, i }) =>
-          `<article class="resource-card panel"><span class="tile ${colors[i]}">${icon(resourceIcons[i], 22)}</span><small>${esc(r.category)}</small><h2>${esc(r.name)}</h2><p>${esc(r.description)}</p>${sourceLink(r, "Open resource", "subtle-link")}</article>`,
-      )
-      .join("") || '<p class="panel empty">No resources match this search.</p>'
+const resourceStyles = {
+  Kana: ["mint", "book"],
+  Lessons: ["aqua", "map"],
+  Reading: ["lemon", "leaf"],
+  Vocabulary: ["rose", "list"],
+  Grammar: ["lilac", "pencil"],
+  Listening: ["apricot", "headphones"],
+  Flashcards: ["lilac", "cards"],
+  "Next level": ["aqua", "flag"],
+};
+const resourceCategories = ["All", ...new Set(resources.map((item) => item.category))];
+function matchesQuery(query, fields) {
+  const text = fields.join(" ").normalize("NFKC").toLowerCase();
+  return query.trim().normalize("NFKC").toLowerCase().split(/\s+/)
+    .every((word) => text.includes(word));
+}
+function resourceMatches() {
+  if (resourceView === "lessons") {
+    const number = lessonQuery.trim().normalize("NFKC").match(/^(?:lesson\s*)?(\d+)$/i);
+    return lessons.filter((lesson) => number
+      ? lesson.number === Number(number[1])
+      : matchesQuery(lessonQuery, [lesson.title, lesson.topic, lesson.detail, "Lesson " + lesson.number]));
+  }
+  return resources.filter((resource) =>
+    (resourceFilter === "All" || resource.category === resourceFilter) &&
+    matchesQuery(resourceQuery, [
+      resource.name, resource.provider, resource.category, resource.description,
+      resource.keywords, ...resource.links.map((source) => source.label),
+    ]),
   );
 }
+function resultCount(count) {
+  const unit = resourceView === "lessons" ? "lesson" : "resource";
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+function resourceCards(matches) {
+  return `<div class="resource-grid">${matches.map((resource) => {
+    const [tone, glyph] = resourceStyles[resource.category];
+    return `<article class="resource-card panel">
+      <header class="resource-card-heading"><span class="tile ${tone}">${icon(glyph, 20)}</span><div><h2>${esc(resource.name)}</h2><p>${esc(resource.provider)}</p></div></header>
+      <p>${studyText(resource.description)}</p>
+      <div class="resource-card-links">${resource.links.map((source) => sourceLink(source)).join("")}</div>
+    </article>`;
+  }).join("")}</div>`;
+}
+function lessonList(matches) {
+  const topics = [...new Set(matches.map((lesson) => lesson.topic))];
+  return `<div class="lesson-list">${topics.map((topic) => `<section class="lesson-group">
+    <h2>${esc(topic)}</h2>
+    <ul class="panel">${matches.filter((lesson) => lesson.topic === topic).map((lesson) => `<li class="lesson-row">
+      <div><span class="lesson-number">Lesson ${pad(lesson.number)}</span><h3>${esc(lesson.title)}</h3><p>${esc(lesson.detail)}</p></div>
+      <div class="practice-links">
+        ${sourceLink(lesson.pdf, "btn secondary", true)}
+        ${sourceLink(lesson.audio, "btn secondary", true)}
+      </div>
+    </li>`).join("")}</ul>
+  </section>`).join("")}</div>`;
+}
+function resourceResults(matches) {
+  if (matches.length === 0) {
+    const label = resourceView === "lessons" ? "No lessons match your search." : "No resources match your search and filters.";
+    return `<div class="panel empty"><p>${label}</p><button class="btn secondary" data-action="clear-resources">Clear ${resourceView === "lessons" ? "search" : "search and filters"}</button></div>`;
+  }
+  return resourceView === "lessons" ? lessonList(matches) : resourceCards(matches);
+}
+function updateResourceResults() {
+  const matches = resourceMatches();
+  $("#resource-count").textContent = resultCount(matches.length);
+  $("#resource-results").innerHTML = resourceResults(matches);
+}
 function library() {
-  return `<div class="page-appear">${pageTitle("教材 · Study library", "Resource library", "Go straight to the kana chart, audio lesson, or book you need for today’s practice.")}<div class="resource-tools"><div class="preset-list">${["All", ...new Set(resources.map((r) => r.category))].map((c) => `<button class="preset ${c === resourceFilter ? "active-filter" : ""}" aria-pressed="${c === resourceFilter}" data-action="filter" data-name="${esc(c)}">${esc(c)}</button>`).join("")}</div><label class="search-box">${icon("search", 17)}<input id="resource-search" aria-label="Search resources" placeholder="Search resources" value="${esc(resourceQuery)}"></label></div><div class="resource-grid" id="resources-grid">${resourceCards()}</div></div>`;
+  const showLessons = resourceView === "lessons";
+  const matches = resourceMatches();
+  const searchLabel = showLessons ? "Find a lesson" : "Search resources";
+  return `
+    ${showLessons
+      ? pageTitle("Irodori Starter lessons", "Open the PDF or play the audio for any of the Japan Foundation’s 18 Starter (A1) lessons.")
+      : pageTitle("Resource library", "Find a kana drill, a lesson, or a first book. Publisher materials open in a new tab.")}
+    <nav class="resource-tabs" aria-label="Resource views">
+      <a href="#resources" ${showLessons ? "" : 'aria-current="page"'}>${icon("book", 16)} All resources</a>
+      <a href="#resources/lessons" ${showLessons ? 'aria-current="page"' : ""}>${icon("headphones", 16)} Irodori lessons</a>
+    </nav>
+    <div class="resource-tools">
+      <label class="resource-search-label">
+        <span>${searchLabel}</span>
+        <span class="search-box">${icon("search", 17)}<input type="search" id="resource-search" placeholder="${showLessons ? "Lesson number or topic" : "Skill, title, or publisher"}" value="${esc(showLessons ? lessonQuery : resourceQuery)}"></span>
+      </label>
+      <div class="resource-filters ${showLessons ? "course-links" : ""}" ${showLessons ? "" : 'role="group" aria-label="Filter by skill"'}>
+        ${showLessons
+          ? sourceLink(sources.answers) + sourceLink(sources.starter)
+          : resourceCategories.map((category) => `<button class="preset" aria-pressed="${category === resourceFilter}" data-action="filter" data-name="${esc(category)}">${esc(category)}</button>`).join("")}
+      </div>
+    </div>
+    <p class="result-count" id="resource-count" role="status">${resultCount(matches.length)}</p>
+    <div id="resource-results">${resourceResults(matches)}</div>
+  `;
 }
 const samples = [
   ["あ", "a", "The first hiragana vowel."],
@@ -267,11 +486,51 @@ const samples = [
   ["ありがとう", "arigatō", "Thank you."],
 ];
 function previewCard() {
-  const card = samples[sampleIndex];
-  return `<div class="flash-stack"><button class="flash ${flipped ? "revealed" : ""}" data-action="flip" aria-label="Flip sample card" aria-pressed="${flipped}"><span class="flash-face front" aria-hidden="${flipped}"><small>READ THE CARD</small><b lang="ja">${esc(card[0])}</b><em>Tap to reveal</em></span><span class="flash-face back" aria-hidden="${!flipped}"><small>ANSWER</small><b>${esc(card[1])}</b><em>${esc(card[2])}</em></span></button></div><div class="deck-controls"><button class="square" aria-label="Previous sample" data-action="prev-card">‹</button> Sample ${sampleIndex + 1} of ${samples.length}<button class="square" aria-label="Next sample" data-action="next-card">›</button></div>`;
+  const [japanese, reading, meaning] = samples[sampleIndex];
+  return `<div class="flash-stack">
+    <button class="flash ${flipped ? "revealed" : ""}" data-action="flip" aria-labelledby="${flipped ? "sample-back" : "sample-front"}">
+      <span class="flash-face front" id="sample-front" aria-hidden="${flipped}"><small>Read the card</small><b lang="ja">${esc(japanese)}</b><em>Reveal answer</em></span>
+      <span class="flash-face back" id="sample-back" aria-hidden="${!flipped}"><small>Answer</small><b>${esc(reading)}</b><em>${esc(meaning)}</em><span class="sr-only">Show card front</span></span>
+    </button>
+  </div>
+  <div class="deck-controls">
+    <button class="square prev-sample" aria-label="Previous sample" data-action="prev-card">${icon("chevron", 16)}</button>
+    <span>Sample ${sampleIndex + 1} of ${samples.length}</span>
+    <button class="square" aria-label="Next sample" data-action="next-card">${icon("chevron", 16)}</button>
+  </div>`;
 }
 function deckPage() {
-  return `<div class="page-appear">${pageTitle("単語カード · Flashcards", "Anki starter deck", "Begin with the five Japanese vowels. Add new cards at your own pace as you move through the roadmap.")}<div class="deck-layout"><div class="panel deck-showcase" id="card-showcase">${previewCard()}</div><section class="panel deck-details"><span class="stage-tag">${icon("layers", 13)} ${deckCount} cards · Beginner</span><h2>Kotoba starter deck</h2><p>46 hiragana, 46 katakana, 8 sound patterns, and 60 everyday words and phrases.</p><h3>Start your first review</h3><ol><li>Install <a class="inline" href="https://apps.ankiweb.net/" target="_blank" rel="noopener noreferrer">Anki</a> and import the downloaded .apkg file.</li><li>Open <b>01 Hiragana</b> and try five new cards. Say the sound aloud before you flip.</li><li>Choose <b>Again</b> for a missed card. Finish due reviews before adding more.</li></ol><a class="btn primary" href="/assets/kotoba-starter.apkg" download>${icon("download", 17)} Download Anki deck</a></section></div></div>`;
+  return `
+    ${pageTitle(
+      "Anki starter deck",
+      "Say each answer before you flip. Try a few cards here, then use Anki to schedule your reviews.",
+      sourceLink(sources.deckDownload, "btn primary"),
+    )}
+    <div class="deck-layout">
+      <section class="panel deck-showcase" aria-labelledby="sample-heading">
+        <h2 id="sample-heading">Try a sample card</h2>
+        <div id="card-showcase">${previewCard()}</div>
+        <p class="sr-only" id="sample-status" role="status"></p>
+      </section>
+      <section class="panel deck-details">
+        <h2>What’s in the deck</h2>
+        <p>${deckCount} cards across four subdecks.</p>
+        <dl class="deck-breakdown">
+          <div><dt>01 Hiragana</dt><dd>46 cards</dd></div>
+          <div><dt>02 Katakana</dt><dd>46 cards</dd></div>
+          <div><dt>03 Sound patterns</dt><dd>8 cards</dd></div>
+          <div><dt>04 Everyday words</dt><dd>60 cards</dd></div>
+        </dl>
+        <h3>Import the deck and start reviewing</h3>
+        <ol>
+          <li>Install Anki for your device. On desktop, choose <b>File → Import</b> and select the downloaded file. On mobile, open the file in your Anki app.</li>
+          <li>In <b>Kotoba Starter</b>, open <b>01 Hiragana</b> and try five new cards.</li>
+          <li>Say each sound before you flip. Choose <b>Again</b> if you missed the answer. On later days, review due cards before adding new ones.</li>
+        </ol>
+        <div class="practice-links">${sourceLink(sources.anki)}${sourceLink(sources.ankiImport)}</div>
+      </section>
+    </div>
+  `;
 }
 
 function focusAfterChange(action, i) {
@@ -287,7 +546,7 @@ function refreshDesk() {
   fragment.innerHTML = dashboard();
   for (const cls of [".daily-grid", ".journey", ".hero-actions", ".date"])
     $(cls).replaceWith(fragment.content.querySelector(cls));
-  nav();
+  updateStudyStatus();
 }
 function mountLandscape() {
   // Pointer state adapted from Bruno Simon's MIT-licensed Folio 2025 Pointer.
@@ -303,6 +562,7 @@ function mountLandscape() {
     layer = $(".hero-scene"),
     current = { x: 0, y: 0 },
     upcoming = { x: 0, y: 0 };
+  const artwork = root.dataset.theme === "yoru" ? "/assets/hero-yoru.webp" : "/assets/hero.webp";
   let frame = 0;
   let scene;
   const controller = new AbortController();
@@ -327,7 +587,7 @@ function mountLandscape() {
   el.addEventListener(
     "pointermove",
     (e) => {
-      if (scene === undefined) scene = paperLandscape(el, layer);
+      if (scene === undefined) scene = paperLandscape(el, layer, artwork);
       const b = el.getBoundingClientRect();
       upcoming.x = ((e.clientX - b.left) / b.width - 0.5) * 17;
       upcoming.y = ((e.clientY - b.top) / b.height - 0.5) * 9;
@@ -350,8 +610,10 @@ function showDialog(kind) {
   if (!$("#dialog").open) $("#dialog").showModal();
 }
 function closeDialog() {
+  const returnToSession = modal === "session" && page === "dashboard";
   modal = null;
   if ($("#dialog").open) $("#dialog").close();
+  if (returnToSession) focusAfterChange("session");
 }
 function dialogLayout(title, glyph, tone, content) {
   return `<div class="dialog-content"><button class="dialog-close icon-button" data-action="close" aria-label="Close dialog">${icon("x", 18)}</button><span class="tile ${tone}">${icon(glyph, 22)}</span><h2 id="dialog-title">${title}</h2>${content}</div>`;
@@ -381,8 +643,8 @@ function focusContent() {
     finished = spent(d) >= d.goal * 60000;
   const nextTask =
     next === -1
-      ? '<div class="focus-task"><strong>Checklist complete</strong><p>Use any remaining time to review a sound or phrase you want to remember.</p></div>'
-      : `<div class="focus-task"><span class="goal-label">Next practice · ${next + 1} of 3</span><br><strong>${esc(tasks[next].title)}</strong><p>${esc(tasks[next].detail)}</p>${sourceLink(tasks[next], tasks[next].resource)}<button class="btn secondary" data-action="focus-check" data-i="${next}">${icon("check", 15)} Mark task done</button></div>`;
+      ? '<div class="focus-task"><h3 id="focus-task-heading" tabindex="-1">Checklist complete</h3><p>Use any remaining time to review a sound or phrase you want to remember.</p></div>'
+      : `<div class="focus-task"><span class="goal-label">Next practice · ${next + 1} of 3</span><h3 id="focus-task-heading" tabindex="-1">${esc(tasks[next].title)}</h3><p>${studyText(tasks[next].detail)}</p>${practiceLinks(tasks[next])}<button class="btn secondary" data-action="focus-check" data-i="${next}">${icon("check", 15)} Mark task done</button></div>`;
   return dialogLayout(
     "Study session",
     "clock",
@@ -391,13 +653,15 @@ function focusContent() {
   );
 }
 function taskContent() {
-  const t = getTasks()[taskIndex],
-    [tone] = taskMark(t, taskIndex);
+  const task = getTasks()[taskIndex];
+  const [tone] = taskStyles[task.kind];
   return dialogLayout(
-    esc(t.title),
-    "book",
+    esc(task.title),
+    task.kind === "audio" ? "headphones" : task.kind === "deck" ? "cards" : "book",
     tone,
-    `<p>${esc(t.detail)}</p><p class="helper">Suggested practice · ${budget(estimates()[taskIndex])}</p><div class="button-row">${sourceLink(t, t.url.startsWith("/") ? "Download deck" : "Open resource", "btn primary")}<button class="btn secondary" data-action="task-toggle">${work().done.includes(taskIndex) ? "Mark incomplete" : "Mark done"}</button></div>`,
+    `<p>${studyText(task.detail)}</p><p class="helper">Suggested practice · ${budget(estimates()[taskIndex])}</p>
+      <div class="task-materials">${sourceLink(task.source, "btn primary")}${task.companion ? sourceLink(task.companion) : ""}</div>
+      <div class="button-row"><button class="btn secondary" data-action="task-toggle">${work().done.includes(taskIndex) ? "Mark incomplete" : "Mark task done"}</button></div>`,
   );
 }
 function durationContent() {
@@ -502,6 +766,7 @@ function enterSession() {
     d.started = Date.now();
     save();
     refreshDesk();
+    focusAfterChange("session");
   }
   showDialog("session");
 }
@@ -686,8 +951,9 @@ function tick() {
   }
   const changed = normalizeTimers();
   if (rolled || changed) {
-    render();
-    if (modal) drawDialog();
+    if (page === "dashboard") refreshDesk();
+    else updateStudyStatus();
+    if (modal === "session" || modal === "activity" || (rolled && modal === "task")) drawDialog();
   }
   if (modal === "session" && $("#focus-clock"))
     $("#focus-clock").textContent = timeLeft();
@@ -708,6 +974,16 @@ document.addEventListener("click", (event) => {
     case "duration":
       showDialog(action);
       break;
+    case "theme": {
+      const theme = root.dataset.theme === "yoru" ? "day" : "yoru";
+      updateTheme(theme);
+      try {
+        localStorage.setItem(THEME_STORAGE, theme);
+      } catch {
+        notify("This browser could not save your theme choice.");
+      }
+      break;
+    }
     case "motion":
       state.motionPaused = !state.motionPaused;
       save();
@@ -731,6 +1007,7 @@ document.addEventListener("click", (event) => {
     case "focus-check":
       toggleTask(i, el);
       drawDialog();
+      $("#focus-task-heading").focus();
       break;
     case "task-toggle":
       toggleTask(taskIndex, el);
@@ -753,49 +1030,47 @@ document.addEventListener("click", (event) => {
       $("#goal-hours").value = Math.floor(i / 60);
       $("#goal-minutes").value = i % 60;
       break;
-    case "select-stage":
-      selectedStage = i;
-      render();
-      focusAfterChange(action, i);
-      if (matchMedia("(max-width:760px)").matches)
-        $(".stage-detail").scrollIntoView({ block: "start" });
-      break;
-    case "view-stage":
-      location.hash = "roadmap";
-      setTimeout(() => {
-        selectedStage = i;
-        render();
-        if (matchMedia("(max-width:760px)").matches)
-          $(".stage-detail").scrollIntoView({ block: "start" });
-      }, 0);
-      break;
     case "use-stage":
       state.stage = selectedStage;
       save();
-      location.hash = "dashboard";
+      location.hash = "dashboard/checklist";
       break;
     case "master": {
       const idx = state.mastered.indexOf(selectedStage);
+      const openSections = Array.from(document.querySelectorAll(".stage-detail details[open]"), ({ id }) => id);
       if (idx === -1) state.mastered.push(selectedStage);
       else state.mastered.splice(idx, 1);
       save();
       render();
+      for (const id of openSections) document.getElementById(id).open = true;
       focusAfterChange("master");
+      notify(idx === -1 ? "Stage marked complete." : "Stage marked incomplete.");
       break;
     }
     case "filter":
       resourceFilter = el.dataset.name;
+      for (const button of document.querySelectorAll('[data-action="filter"]'))
+        button.setAttribute("aria-pressed", button === el);
+      updateResourceResults();
+      break;
+    case "clear-resources":
+      if (resourceView === "lessons") lessonQuery = "";
+      else {
+        resourceQuery = "";
+        resourceFilter = "All";
+      }
       render();
-      document
-        .querySelector('[data-action="filter"][aria-pressed="true"]')
-        ?.focus({ preventScroll: true });
+      $("#resource-search").focus();
       break;
     case "flip":
       flipped = !flipped;
       el.classList.toggle("revealed", flipped);
-      el.setAttribute("aria-pressed", flipped);
+      el.setAttribute("aria-labelledby", flipped ? "sample-back" : "sample-front");
       el.querySelector(".front").setAttribute("aria-hidden", flipped);
       el.querySelector(".back").setAttribute("aria-hidden", !flipped);
+      $("#sample-status").textContent = flipped
+        ? `${samples[sampleIndex][1]}. ${samples[sampleIndex][2]}`
+        : "Card front.";
       break;
     case "next-card":
     case "prev-card":
@@ -804,6 +1079,7 @@ document.addEventListener("click", (event) => {
         samples.length;
       flipped = false;
       $("#card-showcase").innerHTML = previewCard();
+      $("#sample-status").textContent = `Sample ${sampleIndex + 1} of ${samples.length}.`;
       focusAfterChange(action);
       break;
     case "calendar":
@@ -852,12 +1128,14 @@ document.addEventListener("submit", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "resource-search") {
-    resourceQuery = e.target.value;
-    $("#resources-grid").innerHTML = resourceCards();
+    if (resourceView === "lessons") lessonQuery = e.target.value;
+    else resourceQuery = e.target.value;
+    updateResourceResults();
   }
 });
-$("#dialog").addEventListener("close", () => {
-  modal = null;
+$("#dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeDialog();
 });
 $("#dialog").addEventListener("click", (e) => {
   if (e.target === $("#dialog")) {
@@ -872,6 +1150,7 @@ $("#dialog").addEventListener("click", (e) => {
   }
 });
 window.addEventListener("storage", (e) => {
+  if (e.key === THEME_STORAGE) updateTheme(e.newValue === "yoru" ? "yoru" : "day");
   if (e.key === STORAGE) {
     state = loadState();
     render();
@@ -887,6 +1166,8 @@ window.addEventListener("focus", tick);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) tick();
 });
+$("#theme-toggle").innerHTML = icon("moon", 17) + "<span>Yoru</span>";
+updateTheme(root.dataset.theme);
 normalizeTimers();
 route();
 setInterval(tick, 1000);

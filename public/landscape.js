@@ -6,7 +6,8 @@
  * https://github.com/brunosimon/folio-2025/blob/main/sources/Game/Inputs/Pointer.js
  * See assets/folio-license.txt.
  */
-function paperLandscape(host, imageLayer) {
+function paperLandscape(host, imageLayer, artworkURL) {
+  const imagePosition = parseFloat(getComputedStyle(imageLayer).backgroundPositionY) / 100;
   const canvas = document.createElement("canvas");
   const gl = canvas.getContext("webgl", {
     alpha: false,
@@ -102,7 +103,7 @@ function paperLandscape(host, imageLayer) {
     const cw = w / (img.naturalWidth * scale),
       ch = h / (img.naturalHeight * scale);
     gl.uniform2f(crop, cw, ch);
-    gl.uniform2f(offset, (1 - cw) * 0.5, (1 - ch) * 0.49);
+    gl.uniform2f(offset, (1 - cw) * 0.5, (1 - ch) * imagePosition);
     gl.uniform2f(pointer, -x * 0.002, -y * 0.002);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -115,7 +116,7 @@ function paperLandscape(host, imageLayer) {
     paint(0, 0);
     resize.observe(imageLayer);
   };
-  img.src = "/assets/hero.webp";
+  img.src = artworkURL;
   function dispose() {
     if (disposed) return;
     disposed = true;

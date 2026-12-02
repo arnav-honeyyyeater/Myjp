@@ -16,6 +16,9 @@ DESCRIPTIONS = (
     "small kana, or a voicing mark.",
     "Say the Japanese aloud, then give its meaning. An example or usage note is on the back.",
 )
+HIRAGANA_CHART = "https://a1.marugotoweb.jp/en/hiragana.php"
+KATAKANA_CHART = "https://a1.marugotoweb.jp/en/katakana.php"
+STARTER_WORD_LIST = "https://www.irodori.jpf.go.jp/assets/data/wordlist_X.pdf"
 KANA_ROWS = (
     ("あいうえお", "a i u e o"),
     ("かきくけこ", "ka ki ku ke ko"),
@@ -107,7 +110,8 @@ FRONT = """
 """
 BACK = FRONT + """
 <hr id="answer"><div class="answer">{{Answer}}</div>
-<div class="reading">{{Reading}}</div><p>{{Tip}}</p><p class="reference"><a href="{{Resource}}">Open the study resource</a></p>
+<div class="reading">{{Reading}}</div><p>{{Tip}}</p>
+<p class="reference"><a href="{{Resource}}">Open the pronunciation chart or word list</a></p>
 """
 MODEL = genanki.Model(
     MODEL_ID, "Kotoba beginner Japanese",
@@ -133,13 +137,12 @@ def build():
     ]
 
     def add(index, japanese, question, answer, reading, tip):
-        sources = [
-            "https://a1.marugotoweb.jp/en/hiragana.php",
-            "https://a1.marugotoweb.jp/en/katakana.php",
-            "https://a1.marugotoweb.jp/en/hiragana.php",
-            "https://www.irodori.jpf.go.jp/en/starter/pdf.html",
-        ]
-        fields = [japanese, SECTIONS[index][3:], question, answer, reading, tip, sources[index]]
+        source = HIRAGANA_CHART
+        if index == 3:
+            source = STARTER_WORD_LIST
+        elif index == 1 or (index == 2 and any("ァ" <= char <= "ヿ" for char in japanese)):
+            source = KATAKANA_CHART
+        fields = [japanese, SECTIONS[index][3:], question, answer, reading, tip, source]
         decks[index].add_note(genanki.Note(
             model=MODEL,
             guid=genanki.guid_for("kotoba-beginner-v1", SECTIONS[index], japanese),

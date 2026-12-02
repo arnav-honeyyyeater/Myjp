@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="day">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f8f9f5" />
     <meta
       name="description"
-      content="Build a daily Japanese practice with a beginner roadmap, a flexible study timer, guided resources and a free Anki starter deck."
+      content="Start learning Japanese with six guided stages, daily practice, direct links to beginner lessons, and a free Anki starter deck."
     />
     <title>Kotoba — Japanese study desk</title>
     <link rel="icon" href="/assets/mark.svg" type="image/svg+xml" />
@@ -17,7 +17,14 @@
       type="font/woff"
       crossorigin
     />
-    <link rel="preload" href="/assets/hero.webp" as="image" />
+    <script>
+      try {
+        if (localStorage.getItem("kotoba-theme") === "yoru") {
+          document.documentElement.dataset.theme = "yoru";
+          document.querySelector('meta[name="theme-color"]').content = "#0e1924";
+        }
+      } catch {}
+    </script>
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/content.js"></script>
     <script defer src="/icons.js"></script>
@@ -35,6 +42,7 @@
         >
         <nav aria-label="Main navigation" id="nav"></nav>
         <div class="header-actions">
+          <button class="theme-toggle" data-action="theme" id="theme-toggle" aria-label="Yoru mode" aria-pressed="false">Yoru</button>
           <button class="streak" data-action="activity" id="streak"></button
           ><span class="nav-rule"></span
           ><button
